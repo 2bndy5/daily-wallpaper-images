@@ -8,7 +8,7 @@ use crate::{
     signals::{DailyImage, ImageList, ImageService},
 };
 use anyhow::{anyhow, Context, Result};
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use reqwest::Url;
 use rinf::RustSignal;
 use serde::Deserialize;
@@ -37,9 +37,8 @@ pub struct NasaImgUrl {
     pub url: String,
 }
 
-fn parse_date(date: &str) -> Result<NaiveDate> {
-    NaiveDate::parse_from_str(date, "%d %b %Y")
-        .with_context(|| "Failed to parse NASA picture's date.")
+fn parse_date(date: &str) -> Result<Date> {
+    Date::strptime("%d %b %Y", date).with_context(|| "Failed to parse NASA picture's date.")
 }
 
 impl ImageServiceActor {
@@ -63,7 +62,7 @@ impl ImageServiceActor {
                 .map(|i| DailyImage {
                     url: String::new(),
                     date: check_err(parse_date(&i.pub_date[5..16]))
-                        .map(|d| d.format(DATE_FILE_FMT).to_string())
+                        .map(|d| d.strftime(DATE_FILE_FMT).to_string())
                         .unwrap_or(i.pub_date.clone()),
                     description: i.description.clone(),
                 })
@@ -74,7 +73,7 @@ impl ImageServiceActor {
 
         let mut image_names = vec![];
         for (i, item) in images.into_iter().enumerate() {
-            let date = parse_date(&item.pub_date[5..16])?.format(DATE_FILE_FMT);
+            let date = parse_date(&item.pub_date[5..16])?.strftime(DATE_FILE_FMT);
             let name = format!(
                 "{date}.{}",
                 self.notify_err(
