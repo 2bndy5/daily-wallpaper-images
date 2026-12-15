@@ -4,13 +4,13 @@ use std::path::Path;
 
 use super::{actor::ImageServiceActor, UpdateResources, DATE_FILE_FMT};
 use crate::{
+    commands::ImageList,
     common::check_err,
-    signals::{DailyImage, ImageList, ImageService},
+    domain::{DailyImage, ImageService},
 };
 use anyhow::{anyhow, Context, Result};
 use jiff::civil::Date;
 use reqwest::Url;
-use rinf::RustSignal;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -68,7 +68,7 @@ impl ImageServiceActor {
                 })
                 .collect(),
         };
-        image_list.send_signal_to_dart();
+        self.publish_images(&image_list);
         res.total_images = images.len();
 
         let mut image_names = vec![];
@@ -103,7 +103,7 @@ impl ImageServiceActor {
                 res.downloaded += self.notify_err(result, ImageService::Nasa).await?;
             }
             image_list.images[i].url = file_name.to_string_lossy().to_string();
-            image_list.send_signal_to_dart();
+            self.publish_images(&image_list);
             res.notification.body = format!("Processed {date}");
             res.notification.percent =
                 ((i + res.total_steps) as f32) / ((res.total_images + res.total_steps) as f32);

@@ -4,6 +4,6 @@
 # various Rust configurations.
 
 [workspace]
-members = ["./native/hub"]
-default-members = ["./native/hub"]
+members = ["./native/hub", "./native/desktop"]
+default-members = ["./native/desktop"]
 resolver = "2"

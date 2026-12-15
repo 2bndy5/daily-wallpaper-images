@@ -10,9 +10,7 @@ words:
   - desaturate
   - msix
   - oneof
-  - pubspec
   - reqwest
-  - rinf
   - rustc
   - rustls
   - rustup

@@ -5,12 +5,13 @@ pub mod settings;
 pub mod spotlight;
 use std::{path::PathBuf, time::Duration};
 
-pub use actor::{create_actors, ImageServiceActor};
+pub(crate) use actor::create_actors;
+pub use actor::{app_cache_dir, ImageServiceActor};
 use anyhow::Result;
 use jiff::ZonedDateTime;
 use reqwest::{Client, ClientBuilder};
 
-use crate::signals::{ImageService, NotificationAlert};
+use crate::domain::{ImageService, NotificationAlert};
 
 pub fn get_service_url(service: &ImageService) -> &'static str {
     match service {

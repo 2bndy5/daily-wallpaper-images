@@ -23,6 +23,47 @@ on:
 permissions: {}
 
 jobs:
+  check:
+    name: Check, test, and lint
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          submodules: true
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Install Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run tests
+        run: >-
+          cargo test --locked
+          --package hub
+          --package daily-wallpaper-images-desktop
+
+      - name: Lint
+        run: >-
+          cargo clippy --locked --all-targets
+          --package hub
+          --package daily-wallpaper-images-desktop
+          -- -D warnings
+
   bump-and-tag:
     name: Bump version and create tag
     if: github.event_name == 'workflow_dispatch'
@@ -36,12 +77,11 @@ jobs:
         uses: actions/checkout@v7
         with:
           token: ${{ secrets.BUMP_N_RELEASE }}
-          persist-credentials: true # needed to push a commit and tag it
+          persist-credentials: true
           fetch-depth: 0
           fetch-tags: true
 
       - name: Setup nushell
-        # spell-checker: disable-next-line
         uses: hustcer/setup-nu@1b8faed9a8ff673c8ce0beae243e0b72d0787241 # v3.30
         with:
           version: ${{ vars.NUSHELL_VERSION || '*' }}
@@ -52,22 +92,21 @@ jobs:
   build:
     name: Build packages (${{ matrix.platform }})
     if: github.event_name != 'workflow_dispatch'
+    needs: check
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # rpm target disabled: rpm >= 4.20 (newer runners) builds in "<name>-<version>-build",
-          # which breaks fastforge's rpm spec. Re-add `rpm` once fastforge supports it.
           - os: ubuntu-latest
             platform: linux
-            targets: appimage,deb,zip
+            package-types: --package-types appimage --package-types deb --package-types rpm
           - os: windows-latest
             platform: windows
-            targets: exe,msix,zip
+            package-types: --package-types msi --package-types nsis
           - os: macos-latest
             platform: macos
-            targets: dmg,pkg,zip
+            package-types: --package-types macos --package-types dmg
 
     steps:
       - name: Checkout Repository
@@ -76,49 +115,53 @@ jobs:
           persist-credentials: false
           submodules: true
 
-      - name: Setup Build Environment
-        uses: ./.github/setup-rinf
-        with:
-          platform: ${{ matrix.platform }}
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Install Linux packaging prerequisites
+      - name: Setup cargo-binstall
+        uses: cargo-bins/cargo-binstall@v1.30.0
+
+      - name: Install Dioxus CLI
+        run: cargo binstall --no-confirm dioxus-cli --version 0.7.12
+
+      - name: Install Linux prerequisites
         if: matrix.platform == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y plocate rpm patchelf
-          sudo updatedb
-          wget -O appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
-          chmod +x appimagetool
-          sudo mv appimagetool /usr/local/bin/
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            rpm
 
-      - name: Install Inno Setup 6
+      - name: Bundle application
+        run: >-
+          dx bundle --platform ${{ matrix.platform }}
+          --package daily-wallpaper-images-desktop
+          --release --locked
+          ${{ matrix.package-types }}
+          --out-dir dist/native
+
+      - name: Create Linux archive
+        if: matrix.platform == 'linux'
+        run: |
+          cd dist/native
+          zip -r ../daily-wallpaper-images-linux.zip .
+
+      - name: Create Windows archive
         if: matrix.platform == 'windows'
         shell: pwsh
-        run: choco install InnoSetup --no-progress -y
+        run: Compress-Archive -Path dist\native\* -DestinationPath dist\daily-wallpaper-images-windows.zip
 
-      - name: Setup Node for appdmg
+      - name: Create macOS archive
         if: matrix.platform == 'macos'
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-
-      - name: Install appdmg and 7zip
-        if: matrix.platform == 'macos'
-        run: |-
-          npm install -g appdmg
-          brew install p7zip
-
-      - name: Generate Rinf Bindings
-        run: rinf gen
-
-      - name: Get Flutter Dependencies
-        run: flutter pub get
-
-      - name: Install Fastforge
-        run: dart pub global activate fastforge
-
-      - name: Package with Fastforge
-        run: fastforge package --platform=${{ matrix.platform }} --targets=${{ matrix.targets }}
+        run: |
+          app_path=$(find dist/native -maxdepth 2 -name '*.app' -print -quit)
+          test -n "$app_path"
+          ditto -c -k --sequesterRsrc --keepParent "$app_path" dist/daily-wallpaper-images-macos.zip
+          rm -rf "$app_path"
 
       - name: Upload Packaged Artifacts
         uses: actions/upload-artifact@v7

@@ -1,9 +1,11 @@
 //! Any logic that is specific to Windows Spotlight Images service goes here.
 
 use super::{actor::ImageServiceActor, UpdateResources};
-use crate::signals::{DailyImage, ImageList, ImageService};
+use crate::{
+    commands::ImageList,
+    domain::{DailyImage, ImageService},
+};
 use anyhow::{Context, Result};
-use rinf::RustSignal;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -107,8 +109,7 @@ impl ImageServiceActor {
                 res.downloaded += self.notify_err(result, ImageService::Spotlight).await?;
             }
             image_list.images[i].url = cache_path;
-            // The send method is generated from a marked Protobuf message.
-            image_list.send_signal_to_dart();
+            self.publish_images(&image_list);
             res.notification.body = format!("Processed {id}");
             res.notification.percent =
                 ((i + res.total_steps) as f32) / ((res.total_images + res.total_steps) as f32);

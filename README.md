@@ -1,89 +1,74 @@
 # Daily Wallpaper Images
 
-An app to set the device's wallpaper from daily images sources like Bing and Nasa.
-This is a free app with no ads using Flutter on the frontend and Rust on the backend.
+Browse and set wallpapers from daily Bing and NASA feeds, plus Windows
+Spotlight images.
+
+The application is written in Rust with a Dioxus desktop frontend. Image
+metadata, downloads, cache management, notifications, settings, and wallpaper
+integration all run in the same process.
 
 ## Platform support
 
-This app aims to support
+| Platform | Status |
+| --- | --- |
+| Linux | Supported; tested on Ubuntu 24.04 with GNOME |
+| Windows | Supported; the wallpaper is applied across desktop monitors |
+| macOS | Packages build in CI and require runtime verification |
+| Android/iOS | Not supported |
 
-- [x] Linux
-- [x] Windows
-- [ ] Android
-- [ ] MacOS
+Programmatic wallpaper support depends on the desktop environment. See the
+platform support in the [`wallpaper.rs`](https://github.com/2bndy5/wallpaper.rs)
+submodule for Linux-specific limitations.
 
-Platforms in the above list with a checkmark have been tested.
+## Prerequisites
 
-This app can build/compile for Android, but it does not run correctly (possibly a TLS certificate problem).
+- [Rust](https://www.rust-lang.org/tools/install)
+- Platform webview build prerequisites:
+  - Linux: WebKitGTK 4.1, GTK 3, Ayatana AppIndicator, and librsvg development
+    packages
+  - Windows and macOS: the standard platform development toolchain
 
-I need a MacOS user(s) to test the MacOS builds.
+The repository includes the wallpaper integration as a git submodule.
 
-To my knowledge, IOS does not allow programmatically setting the device's wallpaper.
-
-### Linux desktop environments
-
-This was only tested on Ubuntu 24.04 with GNOME desktop.
-Theoretically it should work on other Linux desktops as well.
-See the supported list of desktop environments in [my fork of wallpaper.rs](https://github.com/2bndy5/wallpaper.rs).
-
-### Windows
-
-On windows, this app sets the wallpaper for all monitors' desktops.
-But this can be made platform-exclusive option.
-
-## Building from source
-
-### Prerequisites
-
-To build this app, you need to have installed
-
-- [Flutter SDK](https://docs.flutter.dev/get-started/install)
-- [Rust toolchain](https://www.rust-lang.org/tools/install)
-- [Rinf (Rust-in-Flutter)](https://github.com/cunarist/rinf)
-
-    ```shell
-    cargo install rinf_cli
-    ```
-
-    Rinf CLI can also be installed with [cargo-binstall](https://github.com/cargo-bins/cargo-binstall).
-
-You can check that your system is ready with the commands below.
-
-```shell
-rustc --version
-flutter doctor
-rinf help
-```
-
-Note that all the applicable Flutter sub-components should be installed.
-Once the prerequisites are installed, use these commands to run the app:
+## Run from source
 
 ```shell
 git clone --recurse-submodules https://github.com/2bndy5/daily-wallpaper-images.git
 cd daily-wallpaper-images
-rinf gen
-flutter run
+cargo run -p daily-wallpaper-images-desktop
 ```
 
-### Using Rust Inside Flutter
-
-This project leverages Flutter for GUI and Rust for the backend logic,
-utilizing the capabilities of the
-[Rinf](https://pub.dev/packages/rinf) framework.
-
-Signals sent between Dart and Rust are implemented using signal attributes.
-If you've modified the any structs/enums in the "native/hub" crate's `signals` module,
-run the following command to generate the corresponding Dart classes:
+## Build and test
 
 ```shell
-rinf gen
+cargo fmt --all -- --check
+cargo test --package hub --package daily-wallpaper-images-desktop
+cargo clippy --all-targets --package hub --package daily-wallpaper-images-desktop -- -D warnings
+cargo build --release
 ```
 
-Now you can run and build this app just like any other Flutter projects.
+## Package
+
+Install [Dioxus CLI](https://dioxuslabs.com/) 0.7.12, then bundle for the
+current host:
 
 ```shell
-flutter run
+dx bundle --release \
+  --package daily-wallpaper-images-desktop \
+  --package-types appimage,deb,rpm \
+  --out-dir dist/native
 ```
 
-For detailed instructions on writing Rust and Flutter together,
-please refer to Rinf's [documentation](https://rinf.cunarist.com).
+Use `msi,nsis` on Windows or `macos,dmg` on macOS. CI also creates a zip archive
+for each platform.
+
+The application cache is stored in the platform cache directory under
+`Daily-Wallpaper-Images`.
+
+## Architecture
+
+- `native/desktop`: Dioxus shell, image viewer, notification UI, and secure
+  local-cache protocol
+- `native/hub`: image services, actor-based background work, cache, settings,
+  notifications, and wallpaper integration
+- `native/wallpaper`: platform-specific wallpaper client submodule

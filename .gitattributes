@@ -5,7 +5,6 @@
 # to native line endings on checkout.
 *.md text eol=lf
 *.rs text eol=lf
-*.dart text eol=lf
 *.yaml text eol=lf
 *.yml text eol=lf
 *.toml text eol=lf

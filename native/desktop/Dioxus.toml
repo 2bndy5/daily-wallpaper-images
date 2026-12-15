@@ -1,0 +1,17 @@
+[application]
+name = "Daily Wallpaper Images"
+default_platform = "desktop"
+out_dir = "../../dist-dioxus"
+tailwind_input = "tailwind.css"
+tailwind_output = "assets/tailwind.css"
+
+[bundle]
+identifier = "dev.2bndy5.daily-wallpaper-images"
+publisher = "2bndy5"
+icon = ["../../assets/app_icon.png", "../../assets/app_icon.ico"]
+category = "Utility"
+short_description = "Browse and set daily Bing, NASA, and Windows Spotlight images"
+long_description = "A desktop wallpaper browser for daily images from Bing, NASA, and Windows Spotlight."
+
+[bundle.deb]
+depends = ["libgtk-3-0", "libwebkit2gtk-4.1-0"]

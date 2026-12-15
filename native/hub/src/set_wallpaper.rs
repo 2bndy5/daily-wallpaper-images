@@ -7,20 +7,20 @@
 #![cfg(not(target_os = "android"))]
 
 use crate::{
-    common::check_err,
+    commands::SetWallpaper,
+    common::{check_err, debug_print},
+    domain::{NotificationAlert, NotificationSeverity, NotificationStatus, WallpaperMode},
     notification_center::{NotificationActor, NotificationUpdate},
-    signals::{
-        NotificationAlert, NotificationSeverity, NotificationStatus, SetWallpaper, WallpaperMode,
-    },
 };
 use anyhow::{anyhow, Result};
 use messages::prelude::{async_trait, Actor, Address, Context as MsgContext, Handler};
-use rinf::{debug_print, DartSignal};
 use tokio::spawn;
 use wallpaper::{DesktopClient, DesktopWallpaper};
 
 // The actor that holds the counter state and handles messages.
-pub struct WallpaperActor;
+pub struct WallpaperActor {
+    notification_center: Address<NotificationActor>,
+}
 
 // Implementing the `Actor` trait for `CountingActor`.
 // This defines `CountingActor` as an actor in the async system.
@@ -31,57 +31,9 @@ impl WallpaperActor {
         setter_addr: Address<Self>,
         notification_center: Address<NotificationActor>,
     ) -> Self {
-        spawn(Self::listen_to_set_wallpaper_trigger(
-            setter_addr,
+        let _ = setter_addr;
+        Self {
             notification_center,
-        ));
-        Self {}
-    }
-
-    async fn listen_to_set_wallpaper_trigger(
-        mut setter_addr: Address<Self>,
-        mut notification_center: Address<NotificationActor>,
-    ) {
-        // Spawn an asynchronous task to listen for
-        // button click signals from Dart.
-        let receiver = SetWallpaper::get_dart_signal_receiver();
-        // Continuously listen for signals.
-        while let Some(dart_signal) = receiver.recv().await {
-            debug_print!("setting image as wallpaper");
-            // Send a message to the actor.
-            let notification = match setter_addr.send(dart_signal.message).await {
-                Err(e) => NotificationAlert {
-                    title: "Failed to set the desktop wallpaper".to_string(),
-                    body: format!("{e:?}"),
-                    percent: 1.0,
-                    severity: NotificationSeverity::Error,
-                    status: NotificationStatus::default(),
-                },
-                Ok(result) => match result {
-                    Ok(_) => NotificationAlert {
-                        title: "Set the desktop wallpaper".to_string(),
-                        body: "Success".to_string(),
-                        percent: 1.0,
-                        severity: NotificationSeverity::Info,
-                        status: NotificationStatus::default(),
-                    },
-                    Err(e) => NotificationAlert {
-                        title: "Failed to set the desktop wallpaper".to_string(),
-                        body: format!("{e:?}"),
-                        percent: 1.0,
-                        severity: NotificationSeverity::Error,
-                        status: NotificationStatus::default(),
-                    },
-                },
-            };
-            if let Ok(result) = check_err(
-                notification_center
-                    .send(NotificationUpdate(notification))
-                    .await
-                    .map_err(|e| anyhow!("Failed to send notification: {e:?}")),
-            ) {
-                let _ = check_err(result);
-            }
         }
     }
 }
@@ -104,24 +56,58 @@ impl Handler<SetWallpaper> for WallpaperActor {
             WallpaperMode::Stretch => wallpaper::Mode::Stretch,
             WallpaperMode::Tile => wallpaper::Mode::Tile,
         });
-        let mut client = check_err(
-            DesktopWallpaper::new()
-                .map_err(|e| anyhow!("Failed to init desktop wallpaper client: {e:?}")),
-        )?;
-        client
-            .set_wallpaper(&selection.path, mode)
-            .map_err(|e| anyhow!("Failed to set wallpaper {}: {e:?}", selection.path))
+        let result = (|| -> Result<()> {
+            let mut client = check_err(
+                DesktopWallpaper::new()
+                    .map_err(|e| anyhow!("Failed to init desktop wallpaper client: {e:?}")),
+            )?;
+            client
+                .set_wallpaper(&selection.path, mode)
+                .map_err(|e| anyhow!("Failed to set wallpaper {}: {e:?}", selection.path))
+        })();
+        let notification = match &result {
+            Ok(()) => NotificationAlert {
+                title: "Set the desktop wallpaper".to_string(),
+                body: "Success".to_string(),
+                percent: 1.0,
+                severity: NotificationSeverity::Info,
+                status: NotificationStatus::default(),
+            },
+            Err(error) => NotificationAlert {
+                title: "Failed to set the desktop wallpaper".to_string(),
+                body: format!("{error:?}"),
+                percent: 1.0,
+                severity: NotificationSeverity::Error,
+                status: NotificationStatus::default(),
+            },
+        };
+        match self
+            .notification_center
+            .send(NotificationUpdate(notification))
+            .await
+        {
+            Err(error) => {
+                debug_print!("Failed to send wallpaper notification: {error:?}");
+            }
+            Ok(Err(error)) => {
+                debug_print!("Failed to update wallpaper notification: {error:?}");
+            }
+            Ok(Ok(())) => {}
+        }
+        result
     }
 }
 
 // Creates and spawns the actors in the async system.
-pub async fn create_actors(notification_center: Address<NotificationActor>) -> Result<()> {
+pub async fn create_actors(
+    notification_center: Address<NotificationActor>,
+) -> Result<Address<WallpaperActor>> {
     // Create actor contexts.
     let wallpaper_context = MsgContext::new();
     let wall_addr = wallpaper_context.address();
 
     // Spawn actors.
-    let actor = WallpaperActor::new(wall_addr, notification_center);
+    let actor = WallpaperActor::new(wall_addr.clone(), notification_center);
     spawn(wallpaper_context.run(actor));
-    Ok(())
+    Ok(wall_addr)
 }

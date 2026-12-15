@@ -23,35 +23,10 @@ migrate_working_dir/
 # is commented out by default.
 #.vscode/
 
-# Flutter/Dart/Pub related
-**/doc/api/
-**/ios/Flutter/.last_build_id
-.dart_tool/
-.flutter-plugins
-.flutter-plugins-dependencies
-.pub-cache/
-.pub/
-/build/
-
-# Symbolization related
-app.*.symbols
-
-# Obfuscation related
-app.*.map.json
-
-# Android Studio will place build artifacts here
-/android/app/debug
-/android/app/profile
-/android/app/release
-
 # Rust related
 .cargo/
 target/
 
-# Generated dart code
-/lib/src/bincode
-/lib/src/serde
-/lib/src/bindings
-
 # Generated distributable artifacts
 dist/
+dist-dioxus/

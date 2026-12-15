@@ -1,10 +1,9 @@
 use crate::{
+    commands::WallpaperModeCache, common::debug_print, domain::WallpaperMode, events::BackendEvent,
     services::ImageServiceActor,
-    signals::{WallpaperMode, WallpaperModeCache},
 };
 use anyhow::{Context, Result};
-use messages::prelude::{async_trait, Address, Context as MsgContext, Handler};
-use rinf::{debug_print, DartSignal, RustSignal};
+use messages::prelude::{async_trait, Context as MsgContext, Handler};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
@@ -17,15 +16,6 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             mode: WallpaperMode::Fit,
-        }
-    }
-}
-
-impl ImageServiceActor {
-    pub async fn listen_to_wallpaper_mode(mut service_addr: Address<Self>) {
-        let receiver = WallpaperModeCache::get_dart_signal_receiver();
-        while let Some(dart_signal) = receiver.recv().await {
-            let _ = service_addr.send(dart_signal.message).await;
         }
     }
 }
@@ -58,17 +48,14 @@ impl Handler<WallpaperModeCache> for ImageServiceActor {
             .await?;
         }
 
-        // if mode is not set (None), then get the value from cache and send it back to dart
+        // A missing mode reads the persisted selection for the frontend.
         if msg.mode.is_none() {
             debug_print!("Getting WallpaperMode from cache");
             let cached_data = fs::read_to_string(cached_settings).await?;
             settings = serde_json::from_str(&cached_data)
                 .with_context(|| "Failed to deserialize cached settings")?;
         }
-        let result = WallpaperModeCache {
-            mode: Some(settings.mode),
-        };
-        result.send_signal_to_dart();
+        self.events.send(BackendEvent::WallpaperMode(settings.mode));
         Ok(())
     }
 }

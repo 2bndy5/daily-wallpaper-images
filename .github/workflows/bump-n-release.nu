@@ -1,9 +1,7 @@
 # This script automates the release process for all of the packages in this repository.
 # In order, this script does the following:
 #
-# 1. Bump version number in Cargo.toml manifest.
-#
-#    This step requires `cargo-edit` (specifically `set-version` feature) installed.
+# 1. Bump the desktop application's version in native/desktop/Cargo.toml.
 #
 # 2. Pushes the changes from steps 1 to remote
 
@@ -35,9 +33,10 @@ export def bump-version [
     component: string # The version component (major, minor, patch) to bump.
     --dry-run, # Prevent this function from making changes to disk/files.
 ] {
-    let spec = open pubspec.yaml
+    let spec = open native/desktop/Cargo.toml
     let old = (
         $spec
+        | get package
         | get version
         | str trim
     )
@@ -60,7 +59,9 @@ export def bump-version [
     }
     let new = $"($new.major).($new.minor).($new.patch)"
     if (not $dry_run) {
-        $spec | update version $"($new)" | save --force pubspec.yaml
+        $spec
+        | update package { |package| $package | update version $new }
+        | save --force native/desktop/Cargo.toml
     }
     print $"bumped ($old) to ($new)"
     $new
@@ -113,11 +114,12 @@ export def main [
         run-cmd git config --global user.name $"($env.GITHUB_ACTOR)"
         run-cmd git config --global user.email $"($env.GITHUB_ACTOR_ID)+($env.GITHUB_ACTOR)@users.noreply.github.com"
     }
+    run-cmd cargo check --quiet
     run-cmd git add --all
     run-cmd git commit -m $"build: bump version to ($tag)"
     run-cmd git push
 
     print $"Deploying ($tag)"
-    run git tag $tag
-    run git push origin $tag
+    run-cmd git tag $tag
+    run-cmd git push origin $tag
 }

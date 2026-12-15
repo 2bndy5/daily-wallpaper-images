@@ -9,15 +9,16 @@ use std::{path::PathBuf, time::Duration};
 
 use super::{condense_duration, get_service_metadata_name, get_service_url, UpdateResources};
 use crate::{
-    common::check_err,
+    commands::{ImageList, Refresh},
+    common::{check_err, debug_print},
+    domain::{ImageService, NotificationAlert, NotificationSeverity, NotificationStatus},
+    events::{BackendEvent, EventPublisher},
     notification_center::{NotificationActor, NotificationUpdate},
-    signals::{ImageService, NotificationAlert, NotificationSeverity, NotificationStatus, Refresh},
 };
 use anyhow::{anyhow, Context, Result};
 use futures_util::{StreamExt, TryFutureExt};
 use messages::prelude::{async_trait, Actor, Address, Context as MsgContext, Handler};
 use reqwest::{header::CONTENT_LENGTH, Client};
-use rinf::{debug_print, DartSignal};
 use size::Size;
 use tokio::{fs, io::AsyncWriteExt, spawn, time::Instant};
 
@@ -25,42 +26,32 @@ use tokio::{fs, io::AsyncWriteExt, spawn, time::Instant};
 pub struct ImageServiceActor {
     pub(super) app_cache_dir: PathBuf,
     pub(super) notification_center: Address<NotificationActor>,
+    pub(super) events: EventPublisher,
 }
 
 // This defines our `Actor` as an actor in the async system.
 impl Actor for ImageServiceActor {}
 
 impl ImageServiceActor {
-    pub fn new(
+    pub(crate) fn new(
         service_addr: Address<Self>,
         app_cache_dir: PathBuf,
         notification_center: Address<NotificationActor>,
+        events: EventPublisher,
     ) -> Self {
-        spawn(Self::listen_to_refresh(service_addr.clone()));
-        spawn(Self::listen_to_wallpaper_mode(service_addr));
+        let _ = &service_addr;
         ImageServiceActor {
             app_cache_dir,
             notification_center,
+            events,
         }
     }
 
-    async fn listen_to_refresh(mut service_addr: Address<Self>) {
-        // Spawn an asynchronous task to listen for signals from Dart.
-        let receiver = Refresh::get_dart_signal_receiver();
-        // Continuously listen for signals.
-        while let Some(dart_signal) = receiver.recv().await {
-            let service = dart_signal.message.service;
-            debug_print!("resetting image list from {}", service.as_str());
-
-            // Send refresh message to the actor.
-            let result = service_addr
-                .send(dart_signal.message)
-                .await
-                .map_err(|e| anyhow!("Failed to refresh {} cache: {e:?}", service.as_str()));
-            if let Ok(result) = check_err(result) {
-                let _ = check_err(result);
-            };
-        }
+    pub(super) fn publish_images(&self, images: &ImageList) {
+        self.events.send(BackendEvent::Images {
+            service: images.service,
+            images: images.images.clone(),
+        });
     }
 
     pub(super) async fn check_notify_send_error(
@@ -299,21 +290,16 @@ impl Handler<Refresh> for ImageServiceActor {
 }
 
 // Creates and spawns the actors in the async system.
-pub async fn create_actors(notification_center: Address<NotificationActor>) -> Result<()> {
+pub(crate) async fn create_actors(
+    notification_center: Address<NotificationActor>,
+    events: EventPublisher,
+) -> Result<Address<ImageServiceActor>> {
     // Create actor contexts.
     let img_service_ctx = MsgContext::new();
     let img_service_addr = img_service_ctx.address();
 
-    let cache_dir = dirs::cache_dir()
-        .ok_or(anyhow!(
-            "Failed to detect system cache folder; Is this running on a desktop?"
-        ))?
-        .join("Daily-Wallpaper-Images");
-    for service in [
-        ImageService::Bing,
-        ImageService::Nasa,
-        ImageService::Spotlight,
-    ] {
+    let cache_dir = app_cache_dir()?;
+    for service in ImageService::all() {
         let app_cache_dir = cache_dir.join(service.as_str());
         if !app_cache_dir.exists() {
             fs::create_dir_all(&app_cache_dir).await?;
@@ -321,7 +307,20 @@ pub async fn create_actors(notification_center: Address<NotificationActor>) -> R
     }
 
     // Spawn actors.
-    let actor = ImageServiceActor::new(img_service_addr, cache_dir, notification_center);
+    let actor = ImageServiceActor::new(
+        img_service_addr.clone(),
+        cache_dir,
+        notification_center,
+        events,
+    );
     spawn(img_service_ctx.run(actor));
-    Ok(())
+    Ok(img_service_addr)
+}
+
+pub fn app_cache_dir() -> Result<PathBuf> {
+    Ok(dirs::cache_dir()
+        .ok_or(anyhow!(
+            "Failed to detect system cache folder; Is this running on a desktop?"
+        ))?
+        .join("Daily-Wallpaper-Images"))
 }
