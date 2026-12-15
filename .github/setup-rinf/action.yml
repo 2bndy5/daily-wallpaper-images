@@ -86,6 +86,10 @@ runs:
       if: inputs.platform == 'android'
       shell: bash
       run: rustup target add aarch64-linux-android
+    - name: Install unzip for Flutter SDK
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: choco install unzip --no-progress -y
     - name: Setup Flutter SDK
       # this action allegedly runs `flutter --disable-analytics`
       uses: flutter-actions/setup-flutter@v5
