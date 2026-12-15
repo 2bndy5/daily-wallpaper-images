@@ -146,8 +146,8 @@ impl Handler<NotificationDismiss> for NotificationActor {
         msg: NotificationDismiss,
         _context: &MsgContext<Self>,
     ) -> Self::Result {
-        debug_print!("Dismissing notification \"{}\"", msg.key);
-        self.notifications.0.remove(&msg.key);
+        debug_print!("Dismissing notification \"{}\"", msg.timestamp);
+        self.notifications.0.remove(&msg.timestamp);
         NotificationResults {
             notifications: self.notifications.0.clone(),
             pending: self.notifications.get_pending(),
