@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use crate::set_wallpaper;
 use crate::{services, signals::notifications::*};
 use anyhow::Result;
-use chrono::{SecondsFormat, Utc};
+use jiff::Timestamp;
 use messages::prelude::{async_trait, Actor, Address, Context as MsgContext, Handler};
 use rinf::{debug_print, DartSignal, RustSignal};
 use tokio::spawn;
@@ -44,30 +44,24 @@ impl NotificationActor {
 
     async fn listen_to_refresh(mut notification_addr: Address<Self>) {
         let receiver = NotificationRefresh::get_dart_signal_receiver();
-        // Continuously listen for signals.
         while let Some(dart_signal) = receiver.recv().await {
             debug_print!("refreshing notifications");
-            // Send a message to the actor.
             let _ = notification_addr.send(dart_signal.message).await;
         }
     }
 
     async fn listen_to_dismiss(mut notification_addr: Address<Self>) {
         let receiver = NotificationDismiss::get_dart_signal_receiver();
-        // Continuously listen for signals.
         while let Some(dart_signal) = receiver.recv().await {
             debug_print!("dismissing notification");
-            // Send a message to the actor.
             let _ = notification_addr.send(dart_signal.message).await;
         }
     }
 
     async fn listen_to_dismiss_all(mut notification_addr: Address<Self>) {
         let receiver = NotificationDismissAll::get_dart_signal_receiver();
-        // Continuously listen for signals.
         while let Some(dart_signal) = receiver.recv().await {
             debug_print!("dismissing notification");
-            // Send a message to the actor.
             let _ = notification_addr.send(dart_signal.message).await;
         }
     }
@@ -96,7 +90,6 @@ impl Handler<NotificationUpdate> for NotificationActor {
                 }
                 val.update(msg.0.clone());
                 found = true;
-                // debug_print!("Updated notification \"{}\" ({})", val.title, val.percent);
                 break;
             }
         }
@@ -106,7 +99,9 @@ impl Handler<NotificationUpdate> for NotificationActor {
         }
         if !found {
             debug_print!("Adding new notification \"{}\"", msg.0.title);
-            let timestamp = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, false);
+            let timestamp = Timestamp::now()
+                .strftime("%Y-%m-%dT%H:%M:%S%.3f%:z")
+                .to_string();
             if msg.0.percent >= 1.0 {
                 just_finished.push(timestamp.clone());
             }
@@ -151,15 +146,14 @@ impl Handler<NotificationDismiss> for NotificationActor {
         msg: NotificationDismiss,
         _context: &MsgContext<Self>,
     ) -> Self::Result {
-        if let Some(entry) = self.notifications.0.remove_entry(&msg.timestamp) {
-            debug_print!("Dismissed \"{}\"", entry.1.title);
-            NotificationResults {
-                notifications: self.notifications.0.clone(),
-                pending: self.notifications.get_pending(),
-                ..Default::default()
-            }
-            .send_signal_to_dart();
+        debug_print!("Dismissing notification \"{}\"", msg.timestamp);
+        self.notifications.0.remove(&msg.timestamp);
+        NotificationResults {
+            notifications: self.notifications.0.clone(),
+            pending: self.notifications.get_pending(),
+            ..Default::default()
         }
+        .send_signal_to_dart();
         Ok(())
     }
 }
@@ -173,11 +167,11 @@ impl Handler<NotificationDismissAll> for NotificationActor {
         _msg: NotificationDismissAll,
         _context: &MsgContext<Self>,
     ) -> Self::Result {
+        debug_print!("Dismissing all notifications");
         self.notifications.0.clear();
-        debug_print!("Dismissed all notifications");
         NotificationResults {
             notifications: self.notifications.0.clone(),
-            pending: Vec::new(),
+            pending: self.notifications.get_pending(),
             ..Default::default()
         }
         .send_signal_to_dart();
@@ -185,21 +179,13 @@ impl Handler<NotificationDismissAll> for NotificationActor {
     }
 }
 
-// Creates and spawns the actors in the async system.
 pub async fn create_actors() -> Result<()> {
-    // Create actor contexts.
-    let notification_context = MsgContext::new();
-    let notification_addr = notification_context.address();
-
-    // Spawn actors.
-    let actor = NotificationActor::new(notification_addr.clone());
-    spawn(notification_context.run(actor));
-
-    // now spawn sub tasks that can send messages to this task
-    spawn(services::create_actors(notification_addr.clone()));
+    let actor_context = MsgContext::new();
+    let actor_addr = actor_context.address();
+    let actor = NotificationActor::new(actor_addr.clone());
+    spawn(actor_context.run(actor));
+    services::create_actors(actor_addr.clone()).await?;
     #[cfg(not(target_os = "android"))]
-    {
-        spawn(set_wallpaper::create_actors(notification_addr.clone()));
-    }
+    spawn(set_wallpaper::create_actors(actor_addr.clone()));
     Ok(())
 }

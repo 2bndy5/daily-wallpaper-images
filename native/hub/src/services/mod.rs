@@ -7,7 +7,7 @@ use std::{path::PathBuf, time::Duration};
 
 pub use actor::{create_actors, ImageServiceActor};
 use anyhow::Result;
-use chrono::Local;
+use jiff::ZonedDateTime;
 use reqwest::{Client, ClientBuilder};
 
 use crate::signals::{ImageService, NotificationAlert};
@@ -25,13 +25,13 @@ const GENERIC_FILE_FMT: &str = "info.json";
 
 pub fn get_service_metadata_name(service: &ImageService) -> String {
     if service.is_daily() {
-        let now = Local::now().date_naive();
+        let now = ZonedDateTime::now().date();
         let ext = if matches!(service, ImageService::Nasa) {
             "xml"
         } else {
             "json"
         };
-        format!("{}.{ext}", now.format(DATE_FILE_FMT))
+        format!("{}.{ext}", now.strftime(DATE_FILE_FMT))
     } else {
         GENERIC_FILE_FMT.to_string()
     }

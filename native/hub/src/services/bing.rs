@@ -6,7 +6,7 @@ use crate::{
     signals::{DailyImage, ImageList, ImageService},
 };
 use anyhow::{Context, Result};
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use rinf::RustSignal;
 use serde::Deserialize;
 
@@ -23,9 +23,8 @@ pub struct BingImages {
     images: Vec<BingImage>,
 }
 
-fn parse_date(date: &str) -> Result<NaiveDate> {
-    NaiveDate::parse_from_str(date, "%Y%m%d")
-        .with_context(|| "Failed to parse Bing picture's date.")
+fn parse_date(date: &str) -> Result<Date> {
+    Date::strptime("%Y%m%d", date).with_context(|| "Failed to parse Bing picture's date.")
 }
 
 impl ImageServiceActor {
@@ -48,7 +47,7 @@ impl ImageServiceActor {
                 .map(|i| DailyImage {
                     url: String::new(),
                     date: check_err(parse_date(&i.start_date))
-                        .map(|d| d.format(DATE_FILE_FMT).to_string())
+                        .map(|d| d.strftime(DATE_FILE_FMT).to_string())
                         .unwrap_or(i.start_date.clone()),
                     description: i.copyright.clone(),
                 })
@@ -59,7 +58,7 @@ impl ImageServiceActor {
         let mut image_names = vec![];
 
         for (i, img) in images.into_iter().enumerate() {
-            let date = parse_date(&img.start_date)?.format(DATE_FILE_FMT);
+            let date = parse_date(&img.start_date)?.strftime(DATE_FILE_FMT);
 
             let name = format!("{date}.jpg");
             image_names.push(name.clone());
