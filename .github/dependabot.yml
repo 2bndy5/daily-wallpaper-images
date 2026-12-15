@@ -19,6 +19,14 @@ updates:
       actions:
         patterns:
           - "*"
+  - package-ecosystem: github-actions
+    directory: /.github/setup-rinf
+    schedule:
+      interval: "weekly"
+    groups:
+      actions:
+        patterns:
+          - "*"
   - package-ecosystem: pub
     directory: /
     schedule:
