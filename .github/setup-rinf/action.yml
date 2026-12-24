@@ -68,7 +68,7 @@ runs:
       shell: bash
       run: rustup update --no-self-update
     - name: Install cargo-binstall latest
-      uses: cargo-bins/cargo-binstall@v1.30.0
+      uses: cargo-bins/cargo-binstall@v1.31.0
     - name: Install Rinf
       shell: bash
       run: cargo binstall -y rinf_cli
